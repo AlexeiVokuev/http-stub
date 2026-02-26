@@ -1,6 +1,6 @@
 # HTTP Stub Application
 
-Высокопроизводительное приложение-заглушка (stub) для тестирования и разработки, оптимизированное для многопоточной работы с поддержкой динамических параметров пути.
+Высокопроизводительное приложение-заглушка (stub) для тестирования и разработки, оптимизированное для многопоточной работы с поддержкой динамических параметров пути и query параметров.
 
 ---
 
@@ -12,16 +12,12 @@
 - [API Reference](#-api-reference)
 - [Примеры использования](#-примеры-использования)
 - [Динамические параметры пути](#-динамические-параметры-пути)
+- [Query параметры](#-query-параметры)
 - [Мониторинг и метрики](#-мониторинг-и-метрики)
 - [Docker](#-docker)
 - [Docker Compose](#-docker-compose)
 - [Конфигурация](#-конфигурация)
 - [Производительность](#-производительность)
-- [Устранение неполадок](#-устранение-неполадок)
-- [Полезные команды](#-полезные-команды)
-- [Дополнительные ресурсы](#-дополнительные-ресурсы)
-- [Лицензия](#-лицензия)
-- [Вклад в проект](#-вклад-в-проект)
 
 ---
 
@@ -30,7 +26,9 @@
 | | Особенность | Описание |
 |---|-------------|----------|
 | 🚀 | **Высокая производительность** | Оптимизировано для тысяч параллельных запросов |
-| 🔄 | **Динамические параметры** | Подстановка path параметров в ответ (`{{id}}`, `{{userId}}`) |
+| 🔄 | **Динамические параметры пути** | Подстановка path параметров в ответ (`{{id}}`, `{{userId}}`) |
+| 🔍 | **Query параметры** | Фильтрация, пагинация, сортировка через query string |
+| 🎯 | **Условные ответы** | Разные ответы в зависимости от query параметров |
 | ⚡ | **Асинхронная обработка** | Неблокирующие операции с CompletableFuture |
 | 📊 | **Мониторинг** | Встроенные метрики через Spring Actuator и Prometheus |
 | 🎯 | **Гибкая маршрутизация** | Поддержка wildcard (`*`, `**`) и path параметров (`{id}`) |
@@ -112,6 +110,8 @@ Content-Type: application/json
 | `responseBody` | string | Да | Тело ответа (поддерживает `{{param}}`) |
 | `headers` | object | Нет | Заголовки ответа |
 | `delayMs` | int | Нет | Задержка перед ответом в мс |
+| `queryParams` | object | Нет | Ожидаемые query параметры |
+| `responseTemplates` | object | Нет | Шаблоны ответов для разных query параметров |
 | `conditions` | object | Нет | Условия для заглушки |
 
 **Пример запроса:**
@@ -126,7 +126,15 @@ Content-Type: application/json
     "Content-Type": "application/json",
     "X-Custom-Header": "value"
   },
-  "delayMs": 100
+  "delayMs": 100,
+  "queryParams": {
+    "role": "admin",
+    "status": "active"
+  },
+  "responseTemplates": {
+    "format=json": "{\"id\": {{id}}, \"format\": \"json\"}",
+    "format=xml": "<?xml version=\"1.0\"?><user><id>{{id}}</id></user>"
+  }
 }
 ```
 
@@ -140,7 +148,7 @@ GET /api/admin/stubs
 
 ```json
 {
-  "GET:/api/users/{id}": {
+  "GET:/api/users/{id}?role=admin&status=active": {
     "path": "/api/users/{id}",
     "method": "GET",
     "statusCode": 200,
@@ -149,6 +157,10 @@ GET /api/admin/stubs
       "Content-Type": "application/json"
     },
     "delayMs": 0,
+    "queryParams": {
+      "role": "admin",
+      "status": "active"
+    },
     "requestCount": {
       "client-123": 5,
       "client-456": 3
@@ -174,6 +186,18 @@ GET /api/admin/stubs/stats
     "currentThread": "http-nio-8080-exec-3"
   }
 }
+```
+
+#### Поиск заглушек по query параметрам
+
+```http
+GET /api/admin/stubs/search?param1=value1&param2=value2
+```
+
+#### Удалить заглушки по query параметрам
+
+```http
+DELETE /api/admin/stubs/by-query?param1=value1
 ```
 
 #### Удалить заглушку
@@ -311,7 +335,7 @@ curl http://localhost:8080/api/users/456
 }
 ```
 
-### 4. Заглушка с несколькими параметрами
+### 4. Заглушка с query параметрами (фильтрация)
 
 **Создание:**
 
@@ -319,12 +343,13 @@ curl http://localhost:8080/api/users/456
 curl -X POST http://localhost:8080/api/admin/stubs \
   -H "Content-Type: application/json" \
   -d '{
-    "path": "/api/users/{userId}/posts/{postId}",
+    "path": "/api/users",
     "method": "GET",
     "statusCode": 200,
-    "responseBody": "{\"postId\": {{postId}}, \"userId\": {{userId}}, \"title\": \"Post from user {{userId}}\", \"content\": \"Content of post {{postId}}\", \"links\": {\"self\": \"/api/users/{{userId}}/posts/{{postId}}\", \"user\": \"/api/users/{{userId}}\"}}",
-    "headers": {
-      "Content-Type": "application/json"
+    "responseBody": "{\"users\": [{\"id\": 1, \"name\": \"John\", \"role\": \"admin\"}]}",
+    "queryParams": {
+      "role": "admin",
+      "status": "active"
     }
   }'
 ```
@@ -332,23 +357,110 @@ curl -X POST http://localhost:8080/api/admin/stubs \
 **Тестирование:**
 
 ```bash
-curl http://localhost:8080/api/users/123/posts/456 | jq .
+# Сработает (все параметры совпадают)
+curl "http://localhost:8080/api/users?role=admin&status=active"
+
+# Не сработает (404)
+curl "http://localhost:8080/api/users?role=user&status=active"
+curl "http://localhost:8080/api/users?role=admin"
+```
+
+### 5. Заглушка с несколькими query параметрами
+
+**Создание:**
+
+```bash
+curl -X POST http://localhost:8080/api/admin/stubs \
+  -H "Content-Type: application/json" \
+  -d '{
+    "path": "/api/products",
+    "method": "GET",
+    "statusCode": 200,
+    "responseBody": "{\"products\": [{\"id\": 1, \"name\": \"Laptop\", \"category\": \"electronics\", \"price\": 999}]}",
+    "queryParams": {
+      "category": "electronics",
+      "inStock": "true",
+      "priceFrom": "100",
+      "priceTo": "1000"
+    }
+  }'
+```
+
+```bash
+# Правильный запрос
+curl "http://localhost:8080/api/products?category=electronics&inStock=true&priceFrom=100&priceTo=1000"
+```
+
+### 6. Разные ответы для разных query параметров
+
+**Создание:**
+
+```bash
+curl -X POST http://localhost:8080/api/admin/stubs \
+  -H "Content-Type: application/json" \
+  -d '{
+    "path": "/api/data",
+    "method": "GET",
+    "statusCode": 200,
+    "responseBody": "{\"message\": \"Default response\"}",
+    "responseTemplates": {
+      "format=json": "{\"data\": \"JSON format\", \"format\": \"json\"}",
+      "format=xml": "<?xml version=\"1.0\"?><data>XML format</data>",
+      "format=html": "<html><body>HTML format</body></html>",
+      "limit=10": "{\"items\": [1,2,3,4,5,6,7,8,9,10]}",
+      "limit=100": "{\"items\": [1,2,3,...100]}"
+    }
+  }'
+```
+
+```bash
+# Разные ответы в зависимости от format
+curl "http://localhost:8080/api/data?format=json"
+curl "http://localhost:8080/api/data?format=xml"
+curl "http://localhost:8080/api/data?format=html"
+
+# Разные ответы в зависимости от limit
+curl "http://localhost:8080/api/data?limit=10"
+curl "http://localhost:8080/api/data?limit=100"
+
+# Комбинация параметров
+curl "http://localhost:8080/api/data?format=json&limit=10"
+```
+
+### 7. Пагинация с query параметрами
+
+**Создание:**
+
+```bash
+curl -X POST http://localhost:8080/api/admin/stubs \
+  -H "Content-Type: application/json" \
+  -d '{
+    "path": "/api/items",
+    "method": "GET",
+    "statusCode": 200,
+    "responseBody": "{\"page\": {{page}}, \"limit\": {{limit}}, \"items\": [], \"total\": 100}",
+    "queryParams": {
+      "page": "regex:\\d+",
+      "limit": "regex:\\d+"
+    }
+  }'
+```
+
+```bash
+# Параметры подставляются в ответ
+curl "http://localhost:8080/api/items?page=2&limit=20"
 ```
 
 ```json
 {
-  "postId": 456,
-  "userId": 123,
-  "title": "Post from user 123",
-  "content": "Content of post 456",
-  "links": {
-    "self": "/api/users/123/posts/456",
-    "user": "/api/users/123"
-  }
+  "page": 2,
+  "limit": 20,
+  "items": [],
+  "total": 100
 }
 ```
 
-### 5. Заглушка с задержкой
+### 8. Сортировка с query параметрами
 
 **Создание:**
 
@@ -356,53 +468,30 @@ curl http://localhost:8080/api/users/123/posts/456 | jq .
 curl -X POST http://localhost:8080/api/admin/stubs \
   -H "Content-Type: application/json" \
   -d '{
-    "path": "/api/slow",
+    "path": "/api/products",
     "method": "GET",
     "statusCode": 200,
-    "responseBody": "{\"message\": \"This response was delayed\"}",
-    "delayMs": 3000
-  }'
-```
-
-**Тестирование:**
-
-```bash
-time curl http://localhost:8080/api/slow
-```
-
-```
-{"message": "This response was delayed"}
-
-real    0m3.015s
-user    0m0.005s
-sys     0m0.007s
-```
-
-### 6. Заглушка с ошибкой
-
-**Создание:**
-
-```bash
-curl -X POST http://localhost:8080/api/admin/stubs \
-  -H "Content-Type: application/json" \
-  -d '{
-    "path": "/api/error",
-    "method": "GET",
-    "statusCode": 500,
-    "responseBody": "{\"error\": \"Internal Server Error\", \"message\": \"Something went wrong\"}",
-    "headers": {
-      "Content-Type": "application/json"
+    "responseBody": "{\"sort\": \"{{sort}}\", \"order\": \"{{order}}\", \"products\": []}",
+    "queryParams": {
+      "sort": "regex:name|price|date",
+      "order": "regex:asc|desc"
     }
   }'
 ```
 
-**Тестирование:**
-
 ```bash
-curl -v http://localhost:8080/api/error
+curl "http://localhost:8080/api/products?sort=price&order=desc"
 ```
 
-### 7. Заглушка с wildcard (*)
+```json
+{
+  "sort": "price",
+  "order": "desc",
+  "products": []
+}
+```
+
+### 9. Фильтрация по диапазону
 
 **Создание:**
 
@@ -410,80 +499,30 @@ curl -v http://localhost:8080/api/error
 curl -X POST http://localhost:8080/api/admin/stubs \
   -H "Content-Type: application/json" \
   -d '{
-    "path": "/api/*/status",
+    "path": "/api/products",
     "method": "GET",
     "statusCode": 200,
-    "responseBody": "{\"status\": \"OK\", \"service\": \"{{wildcard}}\"}",
-    "headers": {
-      "Content-Type": "application/json"
+    "responseBody": "{\"minPrice\": {{minPrice}}, \"maxPrice\": {{maxPrice}}, \"products\": []}",
+    "queryParams": {
+      "minPrice": "regex:\\d+",
+      "maxPrice": "regex:\\d+"
     }
   }'
 ```
 
-**Тестирование:**
-
 ```bash
-curl http://localhost:8080/api/users/status
-curl http://localhost:8080/api/orders/status
-curl http://localhost:8080/api/payments/status
+curl "http://localhost:8080/api/products?minPrice=100&maxPrice=500"
 ```
 
-### 8. Разные HTTP методы (CRUD)
-
-**Создание заглушек:**
-
-```bash
-# GET
-curl -X POST http://localhost:8080/api/admin/stubs \
-  -H "Content-Type: application/json" \
-  -d '{
-    "path": "/api/items/{id}",
-    "method": "GET",
-    "statusCode": 200,
-    "responseBody": "{\"id\": {{id}}, \"action\": \"retrieved\"}"
-  }'
-
-# POST
-curl -X POST http://localhost:8080/api/admin/stubs \
-  -H "Content-Type: application/json" \
-  -d '{
-    "path": "/api/items/{id}",
-    "method": "POST",
-    "statusCode": 201,
-    "responseBody": "{\"id\": {{id}}, \"action\": \"created\"}"
-  }'
-
-# PUT
-curl -X POST http://localhost:8080/api/admin/stubs \
-  -H "Content-Type: application/json" \
-  -d '{
-    "path": "/api/items/{id}",
-    "method": "PUT",
-    "statusCode": 200,
-    "responseBody": "{\"id\": {{id}}, \"action\": \"updated\"}"
-  }'
-
-# DELETE
-curl -X POST http://localhost:8080/api/admin/stubs \
-  -H "Content-Type: application/json" \
-  -d '{
-    "path": "/api/items/{id}",
-    "method": "DELETE",
-    "statusCode": 204,
-    "responseBody": ""
-  }'
+```json
+{
+  "minPrice": 100,
+  "maxPrice": 500,
+  "products": []
+}
 ```
 
-**Тестирование:**
-
-```bash
-curl http://localhost:8080/api/items/123
-curl -X POST http://localhost:8080/api/items/123
-curl -X PUT http://localhost:8080/api/items/123
-curl -X DELETE http://localhost:8080/api/items/123 -v
-```
-
-### 9. XML ответ
+### 10. Комбинация path и query параметров
 
 **Создание:**
 
@@ -491,28 +530,110 @@ curl -X DELETE http://localhost:8080/api/items/123 -v
 curl -X POST http://localhost:8080/api/admin/stubs \
   -H "Content-Type: application/json" \
   -d '{
-    "path": "/api/xml/{id}",
+    "path": "/api/users/{userId}/orders",
     "method": "GET",
     "statusCode": 200,
-    "responseBody": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><response><id>{{id}}</id><message>Hello from {{id}}</message></response>",
-    "headers": {
-      "Content-Type": "application/xml"
+    "responseBody": "{\"userId\": {{userId}}, \"status\": \"{{status}}\", \"page\": {{page}}, \"orders\": []}",
+    "queryParams": {
+      "status": "regex:pending|completed|cancelled",
+      "page": "regex:\\d+"
     }
   }'
 ```
 
-**Тестирование:**
-
 ```bash
-curl http://localhost:8080/api/xml/999
+# userId из path, status и page из query
+curl "http://localhost:8080/api/users/123/orders?status=pending&page=2"
 ```
 
-```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<response>
-  <id>999</id>
-  <message>Hello from 999</message>
-</response>
+```json
+{
+  "userId": 123,
+  "status": "pending",
+  "page": 2,
+  "orders": []
+}
+```
+
+### 11. Поиск с query параметрами
+
+**Создание:**
+
+```bash
+curl -X POST http://localhost:8080/api/admin/stubs \
+  -H "Content-Type: application/json" \
+  -d '{
+    "path": "/api/search",
+    "method": "GET",
+    "statusCode": 200,
+    "responseBody": "{\"query\": \"{{q}}\", \"fields\": \"{{fields}}\", \"results\": []}",
+    "queryParams": {
+      "q": "regex:.+",
+      "fields": "regex:name|description|tags"
+    }
+  }'
+```
+
+```bash
+curl "http://localhost:8080/api/search?q=laptop&fields=name,description"
+```
+
+```json
+{
+  "query": "laptop",
+  "fields": "name,description",
+  "results": []
+}
+```
+
+### 12. Регулярные выражения в query параметрах
+
+**Создание:**
+
+```bash
+curl -X POST http://localhost:8080/api/admin/stubs \
+  -H "Content-Type: application/json" \
+  -d '{
+    "path": "/api/validate",
+    "method": "GET",
+    "statusCode": 200,
+    "responseBody": "{\"valid\": true, \"email\": \"{{email}}\"}",
+    "queryParams": {
+      "email": "regex:^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$",
+      "phone": "regex:^\\+?[0-9]{10,15}$"
+    }
+  }'
+```
+
+```bash
+# Валидный email и телефон
+curl "http://localhost:8080/api/validate?email=user@example.com&phone=+1234567890"
+
+# Невалидные - 404
+curl "http://localhost:8080/api/validate?email=invalid-email&phone=123"
+```
+
+### 13. Множественные значения query параметров
+
+**Создание:**
+
+```bash
+curl -X POST http://localhost:8080/api/admin/stubs \
+  -H "Content-Type: application/json" \
+  -d '{
+    "path": "/api/filter",
+    "method": "GET",
+    "statusCode": 200,
+    "responseBody": "{\"categories\": [{{categories}}], \"filtered\": true}",
+    "queryParams": {
+      "category": "regex:.*"
+    }
+  }'
+```
+
+```bash
+# Множественные значения category
+curl "http://localhost:8080/api/filter?category=electronics&category=books&category=clothing"
 ```
 
 ---
@@ -532,7 +653,6 @@ curl http://localhost:8080/api/xml/999
 | `/api/users/{userId}/posts/{postId}` | `/api/users/123/posts/456` | `{userId: 123, postId: 456}` |
 | `/api/*/status` | `/api/users/status` | `{wildcard: "users"}` |
 | `/api/v{version}/data` | `/api/v1/data` | `{version: "1"}` |
-| `/api/{category}/{id}/details` | `/api/books/42/details` | `{category: "books", id: 42}` |
 
 ### Использование в ответе
 
@@ -545,25 +665,35 @@ curl http://localhost:8080/api/xml/999
   "links": {
     "self": "/api/users/{{userId}}/posts/{{postId}}",
     "user": "/api/users/{{userId}}"
-  },
-  "metadata": {
-    "timestamp": "2026-01-01T12:00:00Z",
-    "requestId": "{{requestId}}"
   }
 }
 ```
 
-### Использование в заголовках
+---
 
-```json
-{
-  "headers": {
-    "X-User-ID": "{{userId}}",
-    "X-Post-ID": "{{postId}}",
-    "Location": "/api/users/{{userId}}/posts/{{postId}}"
-  }
-}
-```
+## 🔍 Query параметры
+
+### Синтаксис
+
+- В конфигурации: `"queryParams": {"param": "value"}` - точное совпадение
+- В конфигурации: `"queryParams": {"param": "regex:pattern"}` - регулярное выражение
+- В ответе: `{{param}}` - подстановка значения query параметра
+
+### Примеры использования
+
+| Тип | Конфигурация | Пример URL |
+|-----|--------------|------------|
+| Точное совпадение | `{"role": "admin"}` | `?role=admin` |
+| Несколько параметров | `{"role": "admin", "status": "active"}` | `?role=admin&status=active` |
+| Регулярное выражение | `{"page": "regex:\\d+"}` | `?page=123` |
+| Несколько значений | `{"category": "regex:.*"}` (в коде) | `?category=a&category=b` |
+
+### Приоритет обработки
+
+1. Сначала проверяется соответствие path
+2. Затем проверяются query параметры (если указаны)
+3. Выбирается подходящий шаблон ответа из `responseTemplates`
+4. Производится подстановка параметров в ответ
 
 ---
 
@@ -586,13 +716,19 @@ curl http://localhost:8080/actuator/health | jq .
 ```bash
 # Все метрики
 curl http://localhost:8080/actuator/metrics | jq '.names'
+```
 
+```bash
 # HTTP запросы
 curl http://localhost:8080/actuator/metrics/http.server.requests | jq .
+```
 
+```bash
 # Потоки JVM
 curl http://localhost:8080/actuator/metrics/jvm.threads.live
+```
 
+```bash
 # Память
 curl http://localhost:8080/actuator/metrics/jvm.memory.used
 ```
@@ -606,18 +742,21 @@ curl http://localhost:8080/actuator/prometheus
 ### Статистика заглушек
 
 ```bash
-curl http://localhost:8080/api/admin/stubs/stats | jq .
+# Количество созданных заглушек
+curl -s http://localhost:8080/api/admin/stubs | jq 'length'
+
+# Общее количество запросов
+curl -s http://localhost:8080/api/admin/stubs/stats | jq '.totalRequests'
+
+# Топ клиентов по запросам
+curl -s http://localhost:8080/api/admin/stubs | jq '.[] | .requestCount'
 ```
 
-```json
-{
-  "totalRequests": 150,
-  "activeStubs": 5,
-  "threadInfo": {
-    "activeThreads": 12,
-    "currentThread": "http-nio-8080-exec-3"
-  }
-}
+### Поиск заглушек по query параметрам
+
+```bash
+# Найти все заглушки с определенными query параметрами
+curl "http://localhost:8080/api/admin/stubs/search?role=admin&status=active"
 ```
 
 ---
@@ -887,6 +1026,7 @@ server:
     accept-count: 100       # Размер очереди принятых соединений
     connection-timeout: 5000 # Таймаут соединения в мс
     max-keep-alive-requests: 100
+    max-http-form-post-size: 10MB # Максимальный размер POST данных
 
 logging:
   level:
@@ -963,7 +1103,7 @@ server:
 | Оптимизация | Описание | Эффект |
 |-------------|----------|--------|
 | **Виртуальные потоки** | Java 21 Project Loom | Эффективная обработка тысяч параллельных запросов |
-| **Кэширование regex** | Кэширование скомпилированных паттернов | Быстрое сопоставление путей |
+| **Кэширование regex** | Кэширование скомпилированных паттернов | Быстрое сопоставление путей и query параметров |
 | **Асинхронная обработка** | CompletableFuture | Неблокирующие операции |
 | **Потокобезопасные коллекции** | ConcurrentHashMap | Без блокировок при конкурентном доступе |
 | **Оптимизированные пулы** | Настроенные ThreadPoolExecutor | Минимизация создания потоков |
@@ -993,210 +1133,17 @@ server:
 ### Тестирование производительности
 
 ```bash
-# Apache Bench
-ab -n 10000 -c 100 http://localhost:8080/api/users/123
+# Apache Bench с query параметрами
+ab -n 10000 -c 100 "http://localhost:8080/api/users?role=admin&status=active"
 
-# wrk
-wrk -t10 -c200 -d30s http://localhost:8080/api/users/123
+# wrk с query параметрами
+wrk -t10 -c200 -d30s "http://localhost:8080/api/users?role=admin&status=active"
 
-# curl в цикле
+# curl в цикле с разными query параметрами
 for i in {1..1000}; do
-  curl -s -o /dev/null http://localhost:8080/api/users/$i &
+  curl -s -o /dev/null "http://localhost:8080/api/users?role=admin&page=$i" &
 done
 wait
 ```
 
 ---
-
-## 🔧 Устранение неполадок
-
-### Проблема: 404 Not Found
-
-**Решение:** Проверьте, что заглушка создана с правильным методом и путем
-
-```bash
-# Проверить все заглушки
-curl http://localhost:8080/api/admin/stubs | jq .
-
-# Проверить конкретный путь
-curl -I http://localhost:8080/api/users/123
-```
-
-### Проблема: Медленные ответы
-
-**Решение:** Проверьте настройки пула потоков и задержки
-
-```bash
-# Проверить активные потоки
-curl http://localhost:8080/actuator/metrics/jvm.threads.live
-
-# Проверить задержки в заглушках
-curl http://localhost:8080/api/admin/stubs | jq '.[] | {path: .path, delayMs: .delayMs}'
-
-# Проверить метрики HTTP
-curl http://localhost:8080/actuator/metrics/http.server.requests
-```
-
-### Проблема: Не подставляются параметры
-
-**Решение:** Проверьте синтаксис - одинарные `{}` в пути, двойные `{{}}` в ответе
-
-```bash
-# Правильно:
-# path: "/api/users/{id}"
-# responseBody: "{\"id\": {{id}}}"
-
-# Неправильно:
-# path: "/api/users/{{id}}"  # ❌
-# responseBody: "{\"id\": {id}}"  # ❌
-```
-
-### Проблема: Docker не собирается
-
-**Решение:** Очистите кэш и пересоберите
-
-```bash
-# Остановить и удалить всё
-docker-compose down -v
-
-# Очистить кэш Docker
-docker system prune -a
-
-# Пересобрать без кэша
-docker-compose build --no-cache
-
-# Запустить
-docker-compose up -d
-```
-
-### Проблема: OutOfMemoryError
-
-**Решение:** Увеличьте лимиты памяти в Docker
-
-```yaml
-# В docker-compose.yml
-services:
-  http-stub:
-    mem_limit: 4g
-    environment:
-      - JAVA_OPTS=-XX:+UseContainerSupport -XX:MaxRAMPercentage=80.0
-```
-
-```bash
-# При запуске через docker
-docker run -m 4g -p 8080:8080 http-stub
-```
-
-### Проблема: Конфликт портов
-
-**Решение:** Измените порт в docker-compose.yml
-
-```yaml
-ports:
-  - "8081:8080"  # Хост:контейнер
-```
-
----
-
-## 📝 Полезные команды
-
-### Быстрые алиасы для .bashrc
-
-```bash
-alias stub-up='docker-compose up -d'
-alias stub-down='docker-compose down'
-alias stub-rebuild='docker-compose up -d --build'
-alias stub-logs='docker-compose logs -f'
-alias stub-restart='docker-compose restart'
-alias stub-clean='docker-compose down -v && docker-compose build --no-cache && docker-compose up -d'
-alias stub-status='docker-compose ps'
-alias stub-test='curl -s http://localhost:8080/actuator/health | jq .'
-alias stub-stats='curl -s http://localhost:8080/api/admin/stubs/stats | jq .'
-```
-
-### Полный цикл разработки
-
-```bash
-# 1. Очистить и пересобрать
-./rebuild.sh
-
-# 2. Создать тестовую заглушку
-curl -X POST http://localhost:8080/api/admin/stubs \
-  -H "Content-Type: application/json" \
-  -d '{
-    "path": "/api/test/{id}",
-    "method": "GET",
-    "statusCode": 200,
-    "responseBody": "{\"id\": {{id}}, \"message\": \"OK\"}"
-  }'
-
-# 3. Протестировать
-curl http://localhost:8080/api/test/42
-
-# 4. Проверить логи
-docker-compose logs -f --tail=50
-
-# 5. Проверить метрики
-curl http://localhost:8080/actuator/metrics/http.server.requests | jq .
-
-# 6. Очистить после тестов
-curl -X DELETE http://localhost:8080/api/admin/stubs/clear
-```
-
----
-
-## 📚 Дополнительные ресурсы
-
-- [Spring Boot Documentation](https://docs.spring.io/spring-boot/docs/current/reference/html/)
-- [Amazon Corretto](https://docs.aws.amazon.com/corretto/)
-- [Docker Documentation](https://docs.docker.com/)
-- [Prometheus Documentation](https://prometheus.io/docs/)
-- [Grafana Documentation](https://grafana.com/docs/)
-
----
-
-## 📝 Лицензия
-
-MIT License
-
-Copyright (c) 2026 HTTP Stub Application
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
----
-
-## 🤝 Вклад в проект
-
-1. Fork репозитория
-2. Создайте ветку для фичи (`git checkout -b feature/amazing-feature`)
-3. Commit изменений (`git commit -m 'Add some amazing feature'`)
-4. Push в ветку (`git push origin feature/amazing-feature`)
-5. Создайте Pull Request
-
-### Правила внесения изменений
-
-- Следуйте существующему стилю кода
-- Добавляйте тесты для новых функций
-- Обновляйте документацию при необходимости
-- Проверяйте, что все тесты проходят
-- Используйте понятные сообщения коммитов
-
----
-
-**Сделано с ❤️ для тестирования и разработки**

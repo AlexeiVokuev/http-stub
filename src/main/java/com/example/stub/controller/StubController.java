@@ -10,13 +10,13 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 @RestController
 public class StubController {
@@ -32,23 +32,28 @@ public class StubController {
     @RequestMapping("/**")
     public CompletableFuture<ResponseEntity<String>> handleRequest(
             HttpServletRequest request,
-            @RequestHeader Map<String, String> headers) {
+            @RequestHeader Map<String, String> headers,
+            @RequestParam Map<String, String> queryParams) {
 
         String path = request.getRequestURI();
         String method = request.getMethod();
         String clientId = headers.getOrDefault("x-client-id", "unknown");
+        String queryString = request.getQueryString();
 
         if (log.isDebugEnabled()) {
-            log.debug("Received {} request to path: {}", method, path);
+            log.debug("Received {} request to path: {} with query: {}", method, path, queryString);
+            log.debug("Query params: {}", queryParams);
         }
 
         return CompletableFuture.supplyAsync(() -> {
-            StubConfig config = stubService.findStub(path, method);
+            // Поиск заглушки с учетом query параметров
+            StubConfig config = stubService.findStub(path, method, queryParams);
 
             if (config == null) {
                 return ResponseEntity
                         .status(HttpStatus.NOT_FOUND)
-                        .body("No stub configured for " + method + " " + path);
+                        .body("No stub configured for " + method + " " + path +
+                                (queryString != null ? "?" + queryString : ""));
             }
 
             // Имитация задержки
@@ -62,22 +67,30 @@ public class StubController {
                 }
             }
 
-            // Запись статистики асинхронно
+            // Запись статистики
             stubService.recordRequest(clientId, path + ":" + method);
 
-            // Извлекаем path параметры из URL
+            // Извлекаем path параметры
             Map<String, String> pathParams = stubService.extractPathParameters(config.getPath(), path);
 
+            // Выбираем подходящий шаблон ответа на основе query параметров
+            String selectedTemplate = stubService.selectResponseTemplate(config, queryParams);
+
+            // Объединяем все параметры для подстановки
+            Map<String, String> allParams = new HashMap<>();
+            allParams.putAll(pathParams);
+            allParams.putAll(queryParams);
+            allParams.put("clientId", clientId);
+
             // Подставляем параметры в ответ
-            String processedResponse = processResponseTemplate(config.getResponseBody(), pathParams);
+            String processedResponse = processResponseTemplate(selectedTemplate, allParams);
 
             // Формирование ответа
             HttpHeaders responseHeaders = new HttpHeaders();
             Map<String, String> configHeaders = config.getHeaders();
             if (configHeaders != null && !configHeaders.isEmpty()) {
                 for (Map.Entry<String, String> entry : configHeaders.entrySet()) {
-                    // Тоже подставляем параметры в заголовки, если нужно
-                    String processedHeaderValue = processResponseTemplate(entry.getValue(), pathParams);
+                    String processedHeaderValue = processResponseTemplate(entry.getValue(), allParams);
                     responseHeaders.add(entry.getKey(), processedHeaderValue);
                 }
             }
@@ -99,9 +112,8 @@ public class StubController {
 
         String result = template;
         for (Map.Entry<String, String> entry : params.entrySet()) {
-            // Заменяем {{paramName}} на значение параметра
             String placeholder = "{{" + entry.getKey() + "}}";
-            result = result.replace(placeholder, entry.getValue());
+            result = result.replace(placeholder, entry.getValue() != null ? entry.getValue() : "");
         }
         return result;
     }
