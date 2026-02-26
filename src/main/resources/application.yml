@@ -2,13 +2,9 @@ spring:
   application:
     name: http-stub
 
-  task:
-    execution:
-      pool:
-        core-size: 10
-        max-size: 50
-        queue-capacity: 100
-      thread-name-prefix: default-task-
+  threads:
+    virtual:
+      enabled: true
 
 server:
   port: 8080
@@ -19,18 +15,26 @@ server:
     max-connections: 10000
     accept-count: 100
     connection-timeout: 5000
-    max-keep-alive-requests: 100
 
 logging:
   level:
     com.example.stub: DEBUG
-    org.springframework.core.task: DEBUG
-    org.springframework.scheduling: DEBUG
+    org.springframework.web: INFO
   pattern:
     console: "%d{yyyy-MM-dd HH:mm:ss} - %msg%n"
+  file:
+    name: logs/application.log
+    max-size: 10MB
+    max-history: 7
 
 management:
   endpoints:
     web:
       exposure:
         include: health,metrics,prometheus
+  metrics:
+    export:
+      prometheus:
+        enabled: true
+    tags:
+      application: http-stub

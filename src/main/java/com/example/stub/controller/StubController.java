@@ -37,12 +37,19 @@ public class StubController {
 
         String path = request.getRequestURI();
         String method = request.getMethod();
-        String clientId = headers.getOrDefault("x-client-id", "unknown");
+
+        // Пропускаем admin запросы
+        if (path.startsWith("/api/admin/")) {
+            return CompletableFuture.completedFuture(
+                    ResponseEntity.status(HttpStatus.NOT_FOUND).build()
+            );
+        }
+
         String queryString = request.getQueryString();
 
         if (log.isDebugEnabled()) {
-            log.debug("Received {} request to path: {} with query: {}", method, path, queryString);
-            log.debug("Query params: {}", queryParams);
+            log.debug("Received {} request to path: {} with query: {}",
+                    method, path, queryString);
         }
 
         return CompletableFuture.supplyAsync(() -> {
@@ -67,9 +74,6 @@ public class StubController {
                 }
             }
 
-            // Запись статистики
-            stubService.recordRequest(clientId, path + ":" + method);
-
             // Извлекаем path параметры
             Map<String, String> pathParams = stubService.extractPathParameters(config.getPath(), path);
 
@@ -80,7 +84,6 @@ public class StubController {
             Map<String, String> allParams = new HashMap<>();
             allParams.putAll(pathParams);
             allParams.putAll(queryParams);
-            allParams.put("clientId", clientId);
 
             // Подставляем параметры в ответ
             String processedResponse = processResponseTemplate(selectedTemplate, allParams);
@@ -98,6 +101,8 @@ public class StubController {
             responseHeaders.add("X-Stub-Id", UUID.randomUUID().toString());
             responseHeaders.add("X-Processed-By", Thread.currentThread().getName());
 
+            log.info("Processed request for stub: {}", config.getPath());
+
             return ResponseEntity
                     .status(config.getStatusCode())
                     .headers(responseHeaders)
@@ -113,7 +118,8 @@ public class StubController {
         String result = template;
         for (Map.Entry<String, String> entry : params.entrySet()) {
             String placeholder = "{{" + entry.getKey() + "}}";
-            result = result.replace(placeholder, entry.getValue() != null ? entry.getValue() : "");
+            String value = entry.getValue() != null ? entry.getValue() : "";
+            result = result.replace(placeholder, value);
         }
         return result;
     }

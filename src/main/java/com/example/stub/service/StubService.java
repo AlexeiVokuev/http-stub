@@ -3,17 +3,10 @@ package com.example.stub.service;
 import com.example.stub.model.StubConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
-import org.springframework.web.util.UriComponentsBuilder;
 
-import java.net.URLDecoder;
-import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
-import java.util.Map;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLong;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 @Service
@@ -23,7 +16,6 @@ public class StubService {
 
     private final Map<String, StubConfig> stubs = new ConcurrentHashMap<>();
     private final Map<String, PatternInfo> patternCache = new ConcurrentHashMap<>();
-    private final AtomicLong totalRequests = new AtomicLong(0);
 
     private static class PatternInfo {
         final Pattern pattern;
@@ -62,9 +54,9 @@ public class StubService {
         return info.pattern.matcher(path).matches();
     }
 
-    public boolean matchesQueryParams(Map<String, Object> expectedParams, Map<String, String> actualParams) {
+    private boolean matchesQueryParams(Map<String, Object> expectedParams, Map<String, String> actualParams) {
         if (expectedParams == null || expectedParams.isEmpty()) {
-            return true; // Если ожидаемых параметров нет, любой запрос подходит
+            return true;
         }
 
         for (Map.Entry<String, Object> entry : expectedParams.entrySet()) {
@@ -73,22 +65,21 @@ public class StubService {
             String actualValue = actualParams.get(paramName);
 
             if (actualValue == null) {
-                log.debug("Missing expected query parameter: {}", paramName);
                 return false;
             }
 
             if (expectedValue instanceof Pattern) {
-                // Регулярное выражение
                 if (!((Pattern) expectedValue).matcher(actualValue).matches()) {
-                    log.debug("Query parameter {} value '{}' does not match pattern {}",
-                            paramName, actualValue, expectedValue);
                     return false;
                 }
             } else if (expectedValue instanceof String) {
-                // Точное совпадение
-                if (!expectedValue.equals(actualValue)) {
-                    log.debug("Query parameter {} expected '{}' but got '{}'",
-                            paramName, expectedValue, actualValue);
+                String expectedStr = (String) expectedValue;
+                if (expectedStr.startsWith("regex:")) {
+                    Pattern pattern = Pattern.compile(expectedStr.substring(6));
+                    if (!pattern.matcher(actualValue).matches()) {
+                        return false;
+                    }
+                } else if (!expectedValue.equals(actualValue)) {
                     return false;
                 }
             }
@@ -99,7 +90,7 @@ public class StubService {
     public Map<String, String> extractPathParameters(String pattern, String path) {
         Map<String, String> params = new HashMap<>();
         PatternInfo info = getPatternInfo(pattern);
-        Matcher matcher = info.pattern.matcher(path);
+        java.util.regex.Matcher matcher = info.pattern.matcher(path);
 
         if (matcher.matches() && info.paramNames.length > 0) {
             for (int i = 0; i < info.paramNames.length; i++) {
@@ -116,13 +107,11 @@ public class StubService {
             return config.getResponseBody();
         }
 
-        // Ищем шаблон, соответствующий query параметрам
         for (Map.Entry<String, String> entry : config.getResponseTemplates().entrySet()) {
             String condition = entry.getKey();
             String template = entry.getValue();
 
             if (evaluateCondition(condition, queryParams)) {
-                log.debug("Selected template for condition: {}", condition);
                 return template;
             }
         }
@@ -131,7 +120,6 @@ public class StubService {
     }
 
     private boolean evaluateCondition(String condition, Map<String, String> queryParams) {
-        // Простой формат: "param=value" или "param=value1,value2"
         String[] parts = condition.split("=", 2);
         if (parts.length != 2) return false;
 
@@ -141,7 +129,6 @@ public class StubService {
 
         if (actualValue == null) return false;
 
-        // Проверяем, содержится ли actualValue в списке ожидаемых значений
         String[] values = expectedValues.split(",");
         for (String value : values) {
             if (value.trim().equals(actualValue)) {
@@ -154,7 +141,7 @@ public class StubService {
 
     private PatternInfo getPatternInfo(String pattern) {
         return patternCache.computeIfAbsent(pattern, p -> {
-            java.util.List<String> paramNames = new java.util.ArrayList<>();
+            List<String> paramNames = new ArrayList<>();
             StringBuilder regexBuilder = new StringBuilder("^");
 
             String[] parts = p.split("/");
@@ -184,27 +171,13 @@ public class StubService {
         });
     }
 
-    @Async("asyncTaskExecutor")
-    public void recordRequest(String clientId, String stubKey) {
-        totalRequests.incrementAndGet();
-        StubConfig config = stubs.get(stubKey);
-        if (config != null) {
-            config.incrementRequestCount(clientId);
-        }
-    }
-
     public Map<String, StubConfig> getAllStubs() {
         return new ConcurrentHashMap<>(stubs);
-    }
-
-    public long getTotalRequests() {
-        return totalRequests.get();
     }
 
     public void clearAllStubs() {
         stubs.clear();
         patternCache.clear();
-        totalRequests.set(0);
         log.info("Cleared all stubs");
     }
 }
