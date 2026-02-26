@@ -1,0 +1,36 @@
+spring:
+  application:
+    name: http-stub
+
+  task:
+    execution:
+      pool:
+        core-size: 10
+        max-size: 50
+        queue-capacity: 100
+      thread-name-prefix: default-task-
+
+server:
+  port: 8080
+  tomcat:
+    threads:
+      max: 200
+      min-spare: 50
+    max-connections: 10000
+    accept-count: 100
+    connection-timeout: 5000
+    max-keep-alive-requests: 100
+
+logging:
+  level:
+    com.example.stub: DEBUG
+    org.springframework.core.task: DEBUG
+    org.springframework.scheduling: DEBUG
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss} - %msg%n"
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics,prometheus
