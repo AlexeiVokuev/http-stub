@@ -20,14 +20,40 @@ public class ThreadPoolConfig implements WebMvcConfigurer {
     @Bean(name = "mvcTaskExecutor")
     public ThreadPoolTaskExecutor mvcTaskExecutor() {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
-        executor.setCorePoolSize(50);
-        executor.setMaxPoolSize(200);
-        executor.setQueueCapacity(500);
+
+        // Оптимальные значения зависят от вашего железа
+        int cores = Runtime.getRuntime().availableProcessors();
+
+        executor.setCorePoolSize(cores * 2);      // Базовый размер пула
+        executor.setMaxPoolSize(cores * 4);        // Максимальный размер
+        executor.setQueueCapacity(1000);            // Размер очереди
+        executor.setKeepAliveSeconds(60);           // Время жизни потоков сверх corePoolSize
+
         executor.setThreadNamePrefix("mvc-executor-");
         executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
         executor.setWaitForTasksToCompleteOnShutdown(true);
         executor.setAwaitTerminationSeconds(60);
+
+        // Оптимизация для IO-bound операций
         executor.initialize();
+        return executor;
+    }
+
+    @Bean(name = "asyncTaskExecutor")
+    public ThreadPoolTaskExecutor asyncTaskExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+
+        int cores = Runtime.getRuntime().availableProcessors();
+
+        executor.setCorePoolSize(cores);
+        executor.setMaxPoolSize(cores * 2);
+        executor.setQueueCapacity(500);
+        executor.setThreadNamePrefix("async-executor-");
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(60);
+        executor.initialize();
+
         return executor;
     }
 }

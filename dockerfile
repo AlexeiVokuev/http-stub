@@ -20,7 +20,13 @@ WORKDIR /app
 COPY --from=builder /app/target/*.jar app.jar
 
 # Настройки JVM для оптимизации в контейнере
-ENV JAVA_OPTS="-XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0 -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError"
+ENV JAVA_OPTS="-XX:+UseContainerSupport \
+               -XX:MaxRAMPercentage=75.0 \
+               -XX:+UseG1GC \
+               -XX:+UseStringDeduplication \
+               -XX:+OptimizeStringConcat \
+               -XX:MaxMetaspaceSize=256m \
+               -XX:+ExitOnOutOfMemoryError"
 
 EXPOSE 8080
 

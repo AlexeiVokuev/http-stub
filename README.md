@@ -40,8 +40,10 @@ mvn clean package
 
 # Запустить
 java -jar target/http-stub-1.0.0.jar
-Запуск через Docker
-bash
+```
+
+### Запуск через Docker
+```bash
 # Собрать образ
 docker build -t http-stub .
 
@@ -120,7 +122,7 @@ curl -X POST http://localhost:8080/api/admin/stubs \
 **Тестирование:**
 
 ```bash
-curl http://localhost:8080/api/users | jq .
+curl http://localhost:8080/api/users
 ```
 ```json
 {
@@ -150,7 +152,8 @@ curl -X POST http://localhost:8080/api/admin/stubs \
 
 ```bash
 curl http://localhost:8080/api/data.xml
-xml
+```
+```xml
 <?xml version="1.0" encoding="UTF-8"?>
 <root>
   <message>Hello from stub</message>
@@ -441,8 +444,10 @@ curl -X POST http://localhost:8080/api/admin/stubs \
 
 ```bash
 # Валидные параметры
-curl "http://localhost:8080/api/validate?email=user@example.com&phone=+1234567890&age=25"
-json
+curl "http://localhost:8080/api/validate?email=user@example.com&phone=%2B1234567890&age=25"
+```
+
+```json
 {
   "valid": true,
   "email": "user@example.com",
@@ -466,7 +471,7 @@ curl -X POST http://localhost:8080/api/admin/stubs \
     "path": "/api/items",
     "method": "GET",
     "statusCode": 200,
-    "responseBody": "{\"page\": {{page}}, \"limit\": {{limit}}, \"total\": 100, \"items\": [], \"hasNext\": {{hasNext}}, \"hasPrev\": {{hasPrev}}}",
+    "responseBody": "{\"page\": {{page}}, \"limit\": {{limit}}, \"total\": 100, \"items\": []}",
     "queryParams": {
       "page": "regex:\\d+",
       "limit": "regex:\\d+"
@@ -484,9 +489,7 @@ curl "http://localhost:8080/api/items?page=1&limit=10"
   "page": 1,
   "limit": 10,
   "total": 100,
-  "items": [],
-  "hasNext": true,
-  "hasPrev": false
+  "items": []
 }
 ```
 ```bash
@@ -498,9 +501,7 @@ curl "http://localhost:8080/api/items?page=10&limit=10"
   "page": 10,
   "limit": 10,
   "total": 100,
-  "items": [],
-  "hasNext": false,
-  "hasPrev": true
+  "items": []
 }
 ```
 ### 10. Сортировка с подстановкой параметров
@@ -583,13 +584,14 @@ curl "http://localhost:8080/api/products?minPrice=100&maxPrice=500&category=elec
 **Создание:**
 
 ```bash
+# Заглушка для 500 ошибки
 curl -X POST http://localhost:8080/api/admin/stubs \
   -H "Content-Type: application/json" \
   -d '{
-    "path": "/api/error/{code}",
+    "path": "/api/error/500",
     "method": "GET",
-    "statusCode": "{{code}}",
-    "responseBody": "{\"error\": \"Error {{code}}\", \"message\": \"{{message}}\", \"timestamp\": \"{{timestamp}}\"}",
+    "statusCode": 500,
+    "responseBody": "{\"error\": \"Internal Server Error\", \"message\": \"{{message}}\", \"timestamp\": \"{{timestamp}}\"}",
     "queryParams": {
       "message": "regex:.+",
       "timestamp": "regex:\\d{4}-\\d{2}-\\d{2}"
@@ -599,34 +601,25 @@ curl -X POST http://localhost:8080/api/admin/stubs \
 **Тестирование:**
 
 ```bash
-curl "http://localhost:8080/api/error/404?message=User+not+found&timestamp=2026-02-26"
+curl -v "http://localhost:8080/api/error/500?message=Database+error&timestamp=2026-02-26"
 ```
 ```json
 {
-  "error": "Error 404",
-  "message": "User not found",
+  "error": "Internal Server Error",
+  "message": "Database error",
   "timestamp": "2026-02-26"
 }
 ```
-```bash
-curl "http://localhost:8080/api/error/500?message=Internal+server+error&timestamp=2026-02-26"
-```
-```json
-{
-  "error": "Error 500",
-  "message": "Internal server error",
-  "timestamp": "2026-02-26"
-}
-```
+
 ### 13. Полный пример со всеми параметрами
 ```bash
 curl -X POST http://localhost:8080/api/admin/stubs \
   -H "Content-Type: application/json" \
   -d '{
-    "path": "/api/v{version}/users/{userId}/orders/{orderId}",
+    "path": "/api/{version}/users/{userId}/orders/{orderId}",
     "method": "GET",
     "statusCode": 200,
-    "responseBody": "{\"version\": {{version}}, \"userId\": {{userId}}, \"orderId\": {{orderId}}, \"status\": \"{{status}}\", \"details\": {\"include\": \"{{include}}\"}, \"format\": \"{{format}}\"}",
+    "responseBody": "{\"version\": \"{{version}}\", \"userId\": {{userId}}, \"orderId\": {{orderId}}, \"status\": \"{{status}}\", \"details\": {\"include\": \"{{include}}\"}, \"format\": \"{{format}}\"}",
     "headers": {
       "Content-Type": "application/json",
       "X-API-Version": "{{version}}",
@@ -639,7 +632,7 @@ curl -X POST http://localhost:8080/api/admin/stubs \
       "format": "regex:json|xml"
     },
     "responseTemplates": {
-      "format=json": "{\"version\": {{version}}, \"userId\": {{userId}}, \"orderId\": {{orderId}}, \"status\": \"{{status}}\", \"data\": {}}",
+      "format=json": "{\"version\": \"{{version}}\", \"userId\": {{userId}}, \"orderId\": {{orderId}}, \"status\": \"{{status}}\", \"data\": {}}",
       "format=xml": "<?xml version=\"1.0\"?><order><version>{{version}}</version><userId>{{userId}}</userId><orderId>{{orderId}}</orderId><status>{{status}}</status></order>"
     }
   }'
@@ -651,7 +644,7 @@ curl "http://localhost:8080/api/v2/users/123/orders/456?status=pending&include=i
 ```
 ```json
 {
-  "version": 2,
+  "version": "v2",
   "userId": 123,
   "orderId": 456,
   "status": "pending",
